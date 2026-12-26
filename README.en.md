@@ -24,21 +24,34 @@ The CDK code related to the closed network mode of [Generative AI Use Cases (Gen
 
 As a result, the following architectural changes have been made from the original genai-web:
 
-- The frontend interface has been changed from a CloudFront + WAF configuration to Application Load Balancer (ALB) + ECS (Fargate).
-- Lambda has been changed to deploy inside the VPC.
-- SAML-based Single Sign-On via Cognito has been removed, as it does not function in a closed network environment.
-- Cognito self-signup has been removed, as the Cognito Hosted UI does not work with VPC endpoints.
+- Frontend delivery has been changed from a CloudFront + WAF configuration to an internal Application Load Balancer (ALB) + ECS (Fargate) configuration.
+- API Gateway has been changed to Private REST APIs that can only be called through VPC endpoints. This includes the API for the team management feature, which was added in genai-web and is absent in GenU.
+- All Lambda functions are deployed inside the VPC and connect to AWS services through VPC endpoints.
+- Public custom domains have been removed. The application domain is served by the internal ALB and a Route 53 Private Hosted Zone.
+- IP address restrictions by WAF have been removed. Access is restricted by network reachability to the VPC and by security groups.
+- SAML-based Single Sign-On has been disabled, as the Cognito Hosted UI it requires does not function in a closed network environment. Cognito user pool authentication is used instead.
 
-Additionally, for the team management feature that was added in genai-web (absent in GenU), the API Gateway serving as the endpoint has been changed to a Private REST API.
+For details of each change, see [Changes for Closed Network Support](./docs/閉域ネットワーク対応の変更点.md) (in Japanese).
 
 ### About the Documentation
 
 The documentation in this project is a modified version based on the Digital Agency's [genai-web](https://github.com/digital-go-jp/genai-web) and is provided under the CC BY 4.0 license.
 
-- The contents of the [Prerequisites](./docs/事前準備.md) and [Deployment Guide](./docs/デプロイ手順.md) have been partially modified to enable operation within a closed network environment.
-- [Custom Domain Configuration](./docs/カスタムドメイン設定.md) and [SAML Authentication Guide](./docs/SAML認証手順.md) are features that cannot be used in this modified project.
+The following documents have been newly added in this project (all in Japanese):
 
-The following is the content from the Digital Agency's original documentation.
+- [Changes for Closed Network Support](./docs/閉域ネットワーク対応の変更点.md): the architecture and code changes made from genai-web
+- [Name Resolution from On-Premises Networks](./docs/オンプレミスからの名前解決設定.md): DNS setup for using the application from on-premises clients connected via a dedicated line or VPN
+- [Region and Model Constraints](./docs/リージョンとモデルの制約.md): models and features available when operation is limited to regions in Japan
+- [Guide to Following Upstream](./docs/upstream追従手順.md): the procedure and decision criteria for merging updates from the original repository
+
+The contents of the [Prerequisites](./docs/事前準備.md) and [Deployment Guide](./docs/デプロイ手順.md) have been partially modified to enable deployment to a closed network environment.
+
+The following documents inherited from the original repository do not apply to this project:
+
+- The features described in [Custom Domain Configuration](./docs/カスタムドメイン設定.md) and [SAML Authentication Guide](./docs/SAML認証手順.md) are not available.
+- Section 1 of the [AI Application Registration Guide](./docs/AIアプリ登録手順書.md) (checking the IP addresses for external applications) assumes the original architecture with a dedicated VPC and NAT Gateway, so it does not need to be performed.
+
+The following is the content from the Digital Agency's original documentation. Links to the documents added in this project have been included in the "Documentation" list.
 
 ___
 
@@ -71,6 +84,7 @@ Please follow the steps in order.
 
 - [Prerequisites](./docs/事前準備.md)
 - [Deployment Guide](./docs/デプロイ手順.md)
+- [Name Resolution from On-Premises Networks](./docs/オンプレミスからの名前解決設定.md) (only when using the application from on-premises clients)
 - [Account Registration](./docs/アカウント登録.md)
 - [System Administrator Setup Guide](./docs/システム管理者設定手順.md)
 - [Common Application Team Registration](./docs/共通アプリチームの登録.md)
@@ -95,11 +109,14 @@ Please follow the steps in order.
 ### Development
 
 - [Local Development Environment](./docs/ローカル開発環境.md)
+- [Guide to Following Upstream](./docs/upstream追従手順.md)
 
 ### Reference
 
 - [Team Management Permissions Table](./docs/チーム管理権限表.md)
 - [Architecture](./docs/アーキテクチャ.md)
+- [Changes for Closed Network Support](./docs/閉域ネットワーク対応の変更点.md)
+- [Region and Model Constraints](./docs/リージョンとモデルの制約.md)
 
 ## Issue / Pull Request Policy
 
