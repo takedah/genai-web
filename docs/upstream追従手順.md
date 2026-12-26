@@ -171,6 +171,7 @@ upstream と同一ファイルを維持するため、以下は放置する（up
 | 2026-07-06 | PR #31 | — | squash で取り込んでいた履歴を修復（`a7c0ca2`）。Bedrock Agents Classic の依存を削除 |
 | 2026-09-12 | PR #43（`v1.3.12`） | Node 24.18.0 / npm 12.0.1 への更新、Lambda ランタイム `NODEJS_24_X` 化、`appEnv` のバリデーション強化、`validationErrorMessage` ユーティリティ追加、依存パッケージ更新（jsdom 30 / biome 2.5.7 ほか） | 衝突なしで自動マージ。`packages/web` は差分ゼロを維持 |
 | 2026-10-25 | PR #54, #56 | Node 24.22.1 への更新、依存パッケージ更新（vitest 5 / mermaid 12 / aws-cdk-lib 2.272 ほか）、SAML 認証時の `Amplify.configure` 多重呼び出し防止、ユーザープール認証の `handleSignIn` を新シグネチャに対応 | 衝突なしで自動マージ。aws-cdk-lib 更新で ALB リスナーと ECS ScalableTarget にタグが付くようになり snapshot を更新。`packages/web` は差分ゼロを維持 |
+| 2026-12-26 | PR #59, #68（`v1.3.4`〜`v1.3.5`） | ExApp の呼び出し先ホスト名ホワイトリスト `exAppInvokableHostnames` の追加（既定は `[]` = 全拒否）、Node 24.24.0 への更新、依存パッケージ更新（aws-cdk-lib ^2.273.0（lockfile の実体は 2.278.0） / vite 8.3.8 / vitest 5.1 / zod 4.6.7 ほか） | `team-access-control.ts` と `デプロイ手順.md` で衝突。いずれも閉域対応と upstream の追加を両方残して解決。新規テスト `tests/invariants/exapp-endpoint-allowlist-env.test.ts` は閉域構成の必須パラメータに合わせて調整。snapshot は差分なし（追加された環境変数 `EXAPP_INVOKABLE_HOSTNAMES` はネストスタック側にあり、親スタックだけを固定する snapshot には現れない）。`packages/web` は差分ゼロを維持。**AI アプリを使う環境は、デプロイ前に環境別パラメータファイルへ `exAppInvokableHostnames` の追記が必要** |
 
 ## 関連ドキュメント
 
