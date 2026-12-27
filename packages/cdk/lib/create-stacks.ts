@@ -73,6 +73,7 @@ export const createStacks = (app: cdk.App, params: StackInput) => {
       params: params,
       // Closed Network resources
       vpc: closedNetworkStack.vpc,
+      vpcSubnets: closedNetworkStack.vpcSubnets,
       apiGatewayVpcEndpoint: closedNetworkStack.apiGatewayVpcEndpoint,
       hostedZone: closedNetworkStack.hostedZone,
       // Guardrail

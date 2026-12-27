@@ -54,7 +54,9 @@ git diff upstream/main -- packages/web
 
 `packages/cdk/lib` 配下では、本フォークの閉域対応（`vpc`、`lambdaVpcProps`、`closedWeb` など）を維持しながら、upstream の追加を取り込みます。
 
-upstream が新しい Lambda を追加した場合は、`lambdaVpcProps` を適用して閉域 VPC の `PRIVATE_ISOLATED` サブネットに配置してください。書き方は `packages/cdk/lib/construct/api.ts` を参照してください。
+upstream が新しい Lambda を追加した場合は、`lambdaVpcProps` を適用して閉域 VPC のサブネットに配置してください。書き方は `packages/cdk/lib/construct/api.ts` を参照してください。
+
+Lambda を含むコンストラクトやスタックが増えた場合は、`vpc` と一緒に `vpcSubnets` も渡してください。渡し忘れると、既存 VPC をインポートする構成では、指定したサブネットに Lambda が配置されません。VPC を新規作成する構成では問題が起きず、気づきにくいので注意してください。
 
 #### 新しい AWS サービス（SDK クライアント）
 
@@ -70,8 +72,17 @@ git diff main -- packages/cdk/lambda | grep -E '^[+-].*@aws-sdk/client-'
 
 クライアントが増えていた場合は、次のとおり対応します。
 
-1. `packages/cdk/lib/construct/closedNetwork/closed-vpc.ts` の `VPC_ENDPOINTS` にエンドポイントを追加します。特定のパラメータを設定したときだけ使うサービスは、`OPTIONAL_VPC_ENDPOINTS` に追加します。
-2. `packages/cdk/tests/construct/closed-vpc.test.ts` の期待値（エンドポイントの数とサービス名）を更新します。
+1. 次の表のとおり、`packages/cdk` 配下のファイルにエンドポイントを追加します。特定のパラメータを設定したときだけ使うサービスは「条件付きで作成する場合」、それ以外は「既定で作成する場合」の列に従います。
+
+   | ファイル | 既定で作成する場合 | 条件付きで作成する場合 |
+   |---|---|---|
+   | `lib/construct/closedNetwork/vpc-endpoint-names.ts` | `STANDARD_VPC_ENDPOINT_NAMES` に追加 | `OPTIONAL_VPC_ENDPOINT_NAMES` に追加 |
+   | `lib/construct/closedNetwork/closed-vpc.ts` | `VPC_ENDPOINTS` に追加 | `OPTIONAL_VPC_ENDPOINTS` に追加し、作成の要否を受け取る props を `ClosedVpcProps` と `resolveInterfaceEndpointNames` に追加 |
+   | `lib/closed-network-stack.ts` | 変更不要 | パラメータから作成の要否を判定し、`ClosedVpc` に渡す |
+   | `tests/construct/closed-vpc.test.ts` | エンドポイントの数とサービス名の期待値を更新 | 作成する場合と作成しない場合のテストを追加 |
+   | `env-parameters/self-hosting-template.ts` | 指定できる識別名の一覧を更新 | 指定できる識別名の一覧を更新 |
+
+2. 条件付きで作成する場合は、`closed-network-stack.ts` から `ClosedVpc` に作成の要否を渡していることを確認します。既存の実装と同じように props を省略可能にすると、渡し忘れても型エラーになりません。渡し忘れた場合、既定ではエンドポイントが作成されないため、`tests/construct/closed-network-stack.test.ts` でも、パラメータを設定するとエンドポイントが作成されることを確認してください。
 3. ブラウザから直接呼び出すサービスが増えた場合は、オンプレミスからの名前解決も必要になるため、[オンプレミスからの名前解決設定](./オンプレミスからの名前解決設定.md) も更新します。
 
 #### Lambda ランタイムのバージョン
@@ -245,7 +256,7 @@ PR でレビューする場合は、`git push origin merge-upstream-YYYYMMDD` �
 | `construct/monitoring.ts` | ALB、ターゲットグループ、Fargate のアラームを追加 | 配信レイヤーの障害を検知できなくなります |
 | `construct/web.ts` | ビルド成果物を `ClosedWeb` のバケットに配置し、SAML 用の環境変数を渡さない | 閉域で使えない CloudFront での配信や SAML 認証に戻ります |
 
-このほか、`create-stacks.ts`、`generative-ai-use-cases-stack.ts`、`logging-stack.ts`、`team-access-control-stack.ts` では、`ClosedNetworkStack` が作成した VPC などを各コンストラクトに渡しています。変更の詳細は [閉域ネットワーク対応の変更点](./閉域ネットワーク対応の変更点.md) を参照してください。
+このほか、`create-stacks.ts`、`generative-ai-use-cases-stack.ts`、`logging-stack.ts`、`team-access-control-stack.ts` では、`ClosedNetworkStack` が用意した VPC とサブネット（`vpc`、`vpcSubnets`）などを各コンストラクトに渡しています。変更の詳細は [閉域ネットワーク対応の変更点](./閉域ネットワーク対応の変更点.md) を参照してください。
 
 ### 不採用の機能
 

@@ -50,7 +50,8 @@ interface TeamAccessControlProps {
   userPool: UserPool;
   allowedSignUpEmailDomains: string[] | null | undefined;
   vpc: ec2.IVpc;
-  apiGatewayVpcEndpoint: ec2.InterfaceVpcEndpoint;
+  vpcSubnets?: ec2.SubnetSelection;
+  apiGatewayVpcEndpoint: ec2.IInterfaceVpcEndpoint;
   // アプリ VPC 以外に、Private API の呼び出しを許可する execute-api VPC エンドポイント ID
   additionalApiGatewayVpcEndpointIds?: string[];
   logLevel: StackInput['logLevel'];
@@ -104,7 +105,7 @@ export class TeamAccessControl extends Construct {
     this.appEnv = props.envName || '';
     this.lambdaVpcProps = {
       vpc: props.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      vpcSubnets: props.vpcSubnets ?? { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
     };
     this.exAppInvokableHostnamesJson = JSON.stringify(props.exAppInvokableHostnames);
     if (props.exAppInvokableHostnames.length === 0) {

@@ -20,7 +20,8 @@ interface TeamAccessControlStackProps extends NestedStackProps {
   encryptionKey: kms.IKey;
   userPool: cognito.UserPool;
   vpc: ec2.IVpc;
-  apiGatewayVpcEndpoint: ec2.InterfaceVpcEndpoint;
+  vpcSubnets?: ec2.SubnetSelection;
+  apiGatewayVpcEndpoint: ec2.IInterfaceVpcEndpoint;
   additionalApiGatewayVpcEndpointIds?: string[];
   logLevel: StackInput['logLevel'];
   exAppInvokeTimeoutSeconds: number;
@@ -61,6 +62,7 @@ export class TeamAccessControlStack extends NestedStack {
       userPool: props.userPool,
       allowedSignUpEmailDomains,
       vpc: props.vpc,
+      vpcSubnets: props.vpcSubnets,
       apiGatewayVpcEndpoint: props.apiGatewayVpcEndpoint,
       additionalApiGatewayVpcEndpointIds: props.additionalApiGatewayVpcEndpointIds,
       logLevel: props.logLevel,

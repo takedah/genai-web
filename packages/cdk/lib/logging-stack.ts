@@ -8,6 +8,7 @@ import { StackInput } from './stack-input';
 interface SourceStackProps extends cdk.StackProps {
   encryptionKey: kms.IKey;
   vpc: ec2.IVpc;
+  vpcSubnets?: ec2.SubnetSelection;
   params: StackInput;
   s3BucketInvocationLog?: string;
   dynamoTableChatLog: string;
@@ -27,6 +28,7 @@ export class LoggingStack extends cdk.Stack {
     new Logging(this, 'Logging', {
       encryptionKey: props.encryptionKey,
       vpc: props.vpc,
+      vpcSubnets: props.vpcSubnets,
       thisAccount: this.account,
       thisRegion: this.region,
       appEnv: params.appEnv, // パラメータ"appEnv"で指定する文字列を使用する。cdkのenv（"-dev"や"-prod"）ではない

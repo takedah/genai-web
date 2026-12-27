@@ -63,8 +63,29 @@ export const selfHostingTemplateParams: Partial<StackInput> = {
    * 新規 VPC の CIDR
    * オプション
    * デフォルト: '10.1.0.0/16'
+   * closedNetworkVpcId を指定した場合は使われません。
    */
   closedNetworkVpcCidr: '10.1.0.0/16',
+
+  /**
+   * インポートする既存 VPC の ID（任意）
+   * オプション
+   * デフォルト: 未指定（closedNetworkVpcCidr で VPC を新規作成）
+   * 払い出された既存の VPC にデプロイする場合に指定します。
+   * 前提条件と手順は docs/デプロイ手順.md を参照してください。
+   */
+  // closedNetworkVpcId: 'vpc-0123456789abcdef0',
+
+  /**
+   * 既存 VPC の中でリソースを配置するサブネット ID（任意）
+   * オプション（closedNetworkVpcId の指定が必要）
+   * デフォルト: 未指定（CDK が PRIVATE_ISOLATED に分類したサブネットを自動で選択）
+   * 2 つ以上の AZ にまたがるように、2 件以上 16 件以内で指定します。
+   * パブリックサブネットは指定できません。
+   * Transit Gateway などへのデフォルトルートがあるサブネットは自動で選択されないことがあるため、
+   * ここに指定してください。
+   */
+  // closedNetworkSubnetIds: ['subnet-0123456789abcdef0', 'subnet-0fedcba9876543210'],
 
   /**
    * Private Hosted Zone のドメイン名
@@ -87,7 +108,7 @@ export const selfHostingTemplateParams: Partial<StackInput> = {
    * 既存の Private Hosted Zone ID（任意）
    * オプション
    * 指定した場合は新規ゾーンを作成せず、既存ゾーンに ALB への A レコードを作成します。
-   * ゾーン名は closedNetworkDomainName と一致している必要があります。
+   * ゾーン名は closedNetworkDomainName と同じか、その親ドメインである必要があります。
    * 指定しなければスタックが新規 PrivateHostedZone を作成します。
    */
   // closedNetworkPrivateHostedZoneId: 'Z1234567890ABC',
@@ -116,6 +137,67 @@ export const selfHostingTemplateParams: Partial<StackInput> = {
    */
   closedNetworkAllowedClientCidrs: [],
 
+  /**
+   * Interface 型 VPC エンドポイントを作成する AZ（任意）
+   * オプション
+   * デフォルト: 未指定（リソースを配置するサブネットの全 AZ）
+   * リソースを配置するサブネットがある AZ だけを指定できます。
+   * 1 AZ に絞ると Interface 型エンドポイントの固定費を減らせますが、その AZ に障害が起きると、
+   * ほかの AZ の Lambda・Fargate も Interface 型エンドポイントを経由するサービスに接続できなくなります。
+   */
+  // closedNetworkVpcEndpointAzs: ['ap-northeast-1a'],
+
+  /**
+   * 機能設定上は不要でも作成する Interface 型 VPC エンドポイント（任意）
+   * オプション
+   * デフォルト: []
+   * 条件付きで作成するエンドポイント（'Ses' は customEmailSender、'SageMakerRuntime' は
+   * endpointNames の設定時のみ作成）を、ほかの用途のために常に作成したい場合に指定します。
+   */
+  // closedNetworkAdditionalVpcEndpoints: ['Ses', 'SageMakerRuntime'],
+
+  /**
+   * 既存 VPC に既設のため作成しない VPC エンドポイント（任意）
+   * オプション（closedNetworkVpcId の指定が必要）
+   * デフォルト: []
+   * Interface 型で指定できる名前: 'ApiGateway', 'Lambda', 'CognitoIdp', 'CognitoIdentity', 'Bedrock',
+   *   'Transcribe', 'S3', 'Ecr', 'EcrDocker', 'CloudWatchLogs', 'CloudWatch', 'Sts', 'SecretsManager',
+   *   'Sqs', 'Kms', 'SageMakerRuntime', 'Ses'
+   * Gateway 型で指定できる名前: 'S3', 'DynamoDb'
+   * 注意: 既設の Interface 型エンドポイントは、プライベート DNS が有効で、SG が実際の呼び出し元からの
+   *       TCP 443 を許可している必要があります。Lambda・Fargate から呼び出すサービスでは配置先の
+   *       サブネット、ブラウザから直接呼び出すサービスでは利用者端末の CIDR を許可します。
+   *       詳細は docs/デプロイ手順.md を参照してください。
+   * 注意: このスタックが作成したエンドポイントは指定しないでください。次のデプロイで削除されます。
+   */
+  // closedNetworkExcludedVpcEndpoints: ['CloudWatchLogs', 'Sts', 'S3'],
+  // closedNetworkExcludedGatewayVpcEndpoints: ['S3', 'DynamoDb'],
+
+  /**
+   * 既存 VPC に既設の execute-api VPC エンドポイントの ID（任意）
+   * オプション（closedNetworkVpcId の指定が必要）
+   * デフォルト: 未指定（execute-api エンドポイントを新規作成）
+   * 指定すると新規作成せず、この ID を API のリソースポリシーに設定します。
+   */
+  // closedNetworkExistingApiGatewayVpcEndpointId: 'vpce-0123456789abcdef0',
+
+  /**
+   * Route 53 Resolver のインバウンドエンドポイントの作成（任意）
+   * オプション
+   * デフォルト: false
+   * オンプレミスの DNS サーバーからアプリ VPC に直接フォワードする構成で true にします。
+   * 詳細は docs/オンプレミスからの名前解決設定.md を参照してください。
+   */
+  // closedNetworkCreateResolverEndpoint: true,
+
+  /**
+   * インバウンドエンドポイントへの問い合わせを追加で許可する CIDR リスト（任意）
+   * オプション
+   * デフォルト: []（VPC のプライマリ CIDR と closedNetworkAllowedClientCidrs のみ許可）
+   * オンプレミスの DNS サーバーが closedNetworkAllowedClientCidrs の範囲外にある場合に指定します。
+   */
+  // closedNetworkResolverAllowedCidrs: ['10.0.0.53/32'],
+
   // ============================================================================
   // 認証設定
   // ============================================================================
@@ -140,7 +222,8 @@ export const selfHostingTemplateParams: Partial<StackInput> = {
    * デフォルト: null (Cognito デフォルトメール)
    * 同一アカウントの検証済み SES Domain Identity を利用してメールを送信する設定
    * SES Tenant によるレピュテーション分離、Cognito Custom Email Sender Lambda Trigger を利用
-   * SES は VPC エンドポイント経由で到達可能です。
+   * SES には VPC エンドポイント経由で接続します。
+   * SES のエンドポイントは、既定ではこの設定をした場合だけ作成されます。
    *
    * sesIdentityName: 同一アカウントの検証済み SES Domain Identity 名
    * fromAddress: 送信元メールアドレス（SES で検証済みのドメイン）

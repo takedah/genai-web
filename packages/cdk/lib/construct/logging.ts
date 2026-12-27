@@ -7,6 +7,7 @@ import { Construct } from 'constructs';
 export interface LoggingProps {
   encryptionKey: kms.IKey;
   vpc: ec2.IVpc;
+  vpcSubnets?: ec2.SubnetSelection;
   thisAccount: string;
   thisRegion: string;
   appEnv: string;
@@ -29,12 +30,14 @@ export interface LoggingProps {
 export class Logging extends Construct {
   private readonly encryptionKey: kms.IKey;
   private readonly vpc: ec2.IVpc;
+  private readonly vpcSubnets: ec2.SubnetSelection;
 
   constructor(scope: Construct, id: string, props: LoggingProps) {
     super(scope, id);
 
     this.encryptionKey = props.encryptionKey;
     this.vpc = props.vpc;
+    this.vpcSubnets = props.vpcSubnets ?? { subnetType: ec2.SubnetType.PRIVATE_ISOLATED };
 
     const {
       thisAccount,
@@ -259,7 +262,7 @@ export class Logging extends Construct {
       handler: 'handler',
       role: lambdaRole,
       vpc: this.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      vpcSubnets: this.vpcSubnets,
       environment: {
         BUCKET_NAME: s3Bucket.bucketName,
         LOG_GROUP_NAME: cognitoLogGroupName,
@@ -321,7 +324,7 @@ export class Logging extends Construct {
       handler: 'handler',
       role: lambdaRole,
       vpc: this.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      vpcSubnets: this.vpcSubnets,
       timeout: cdk.Duration.minutes(5),
       environment: {
         TABLE_ARN: `arn:aws:dynamodb:${thisRegion}:${thisAccount}:table/${dynamoTableName}`,
@@ -428,7 +431,7 @@ export class Logging extends Construct {
       handler: 'handler',
       role: lambdaRole,
       vpc: this.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      vpcSubnets: this.vpcSubnets,
       environment: {
         APP_ENV: appEnv,
         DESTINATION_ACCOUNT_ID: destinationAccountId,
@@ -558,7 +561,7 @@ export class Logging extends Construct {
       handler: 'handler',
       role: lambdaRole,
       vpc: this.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      vpcSubnets: this.vpcSubnets,
       environment: {
         APP_ENV: appEnv,
         DESTINATION_ACCOUNT_ID: destinationAccountId,

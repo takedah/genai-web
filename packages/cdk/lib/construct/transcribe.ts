@@ -17,6 +17,7 @@ import { Construct } from 'constructs';
 export interface TranscribeProps {
   encryptionKey: kms.IKey;
   vpc: ec2.IVpc;
+  vpcSubnets?: ec2.SubnetSelection;
   userPool: UserPool;
   authenticatedRole: Role;
   api: RestApi;
@@ -33,7 +34,7 @@ export class Transcribe extends Construct {
 
     const lambdaVpcProps: Pick<NodejsFunctionProps, 'vpc' | 'vpcSubnets'> = {
       vpc: props.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      vpcSubnets: props.vpcSubnets ?? { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
     };
 
     const audioBucket = new Bucket(this, 'AudioBucket', {

@@ -18,6 +18,7 @@ export interface PasswordResetApiProps {
   api: RestApi;
   // Closed Network
   vpc: ec2.IVpc;
+  vpcSubnets?: ec2.SubnetSelection;
   passwordResetTable: Table;
   emailHashIndexName: string;
   userPool: UserPool;
@@ -38,7 +39,7 @@ export class PasswordResetApi extends Construct {
     // 全 Lambda 共通の VPC 設定（Closed Network 環境）
     const lambdaVpcProps: Pick<NodejsFunctionProps, 'vpc' | 'vpcSubnets'> = {
       vpc: props.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      vpcSubnets: props.vpcSubnets ?? { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
     };
 
     const commonEnvironment = {

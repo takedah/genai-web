@@ -28,7 +28,9 @@ export interface GenerativeAiUseCasesStackProps extends StackProps {
   params: StackInput;
   // Closed Network resources (created by ClosedNetworkStack)
   vpc: ec2.IVpc;
-  apiGatewayVpcEndpoint: ec2.InterfaceVpcEndpoint;
+  // Lambda / ALB / Fargate を配置するサブネット。省略時は PRIVATE_ISOLATED
+  vpcSubnets?: ec2.SubnetSelection;
+  apiGatewayVpcEndpoint: ec2.IInterfaceVpcEndpoint;
   hostedZone?: IHostedZone;
   // Guardrail
   guardrailIdentifier?: string;
@@ -57,6 +59,7 @@ export class GenerativeAiUseCasesStack extends Stack {
     const auth = new Auth(this, 'Auth', {
       encryptionKey: encryptionKey.key,
       vpc: props.vpc,
+      vpcSubnets: props.vpcSubnets,
       selfSignUpEnabled: params.selfSignUpEnabled,
       allowedSignUpEmailDomains: params.allowedSignUpEmailDomains,
       customEmailSender: params.customEmailSender ?? null,
@@ -101,6 +104,7 @@ export class GenerativeAiUseCasesStack extends Stack {
     const api = new Api(this, 'API', {
       encryptionKey: encryptionKey.key,
       vpc: props.vpc,
+      vpcSubnets: props.vpcSubnets,
       apiGatewayVpcEndpoint: props.apiGatewayVpcEndpoint,
       additionalApiGatewayVpcEndpointIds: params.closedNetworkAdditionalApiGatewayVpcEndpointIds,
       modelRegion: params.modelRegion,
@@ -134,6 +138,7 @@ export class GenerativeAiUseCasesStack extends Stack {
       encryptionKey: encryptionKey.key,
       userPool: auth.userPool,
       vpc: props.vpc,
+      vpcSubnets: props.vpcSubnets,
       apiGatewayVpcEndpoint: props.apiGatewayVpcEndpoint,
       additionalApiGatewayVpcEndpointIds: params.closedNetworkAdditionalApiGatewayVpcEndpointIds,
       logLevel: params.logLevel,
@@ -252,6 +257,7 @@ export class GenerativeAiUseCasesStack extends Stack {
     // Closed Network: ALB + ECS Fargate web tier serving static assets from S3
     const closedWeb = new ClosedWeb(this, 'ClosedWeb', {
       vpc: props.vpc,
+      vpcSubnets: props.vpcSubnets,
       encryptionKey: encryptionKey.key,
       hostedZone: props.hostedZone,
       certificateArn: params.closedNetworkCertificateArn,
@@ -299,6 +305,7 @@ export class GenerativeAiUseCasesStack extends Stack {
       new PasswordResetApi(this, 'PasswordResetApi', {
         api: api.api,
         vpc: props.vpc,
+        vpcSubnets: props.vpcSubnets,
         passwordResetTable: passwordResetDatabase.table,
         emailHashIndexName: passwordResetDatabase.emailHashIndexName,
         userPool: auth.userPool,
@@ -310,11 +317,11 @@ export class GenerativeAiUseCasesStack extends Stack {
       });
     }
 
-
     // Transcribe
     const transcribe = new Transcribe(this, 'Transcribe', {
       encryptionKey: encryptionKey.key,
       vpc: props.vpc,
+      vpcSubnets: props.vpcSubnets,
       userPool: auth.userPool,
       authenticatedRole: auth.authenticatedRole,
       api: api.api,
@@ -366,6 +373,7 @@ export class GenerativeAiUseCasesStack extends Stack {
       new LoggingStack(this, `SourceStack${params.env}`, {
         encryptionKey: encryptionKey.key,
         vpc: props.vpc,
+        vpcSubnets: props.vpcSubnets,
         env: {
           account: process.env.CDK_DEFAULT_ACCOUNT,
           region: process.env.CDK_DEFAULT_REGION,
@@ -493,7 +501,6 @@ export class GenerativeAiUseCasesStack extends Stack {
     new CfnOutput(this, 'RecentlyUsedAppsEnabled', {
       value: params.recentlyUsedAppsEnabled.toString(),
     });
-
 
     // DynamoDB Table Names
     new CfnOutput(this, 'GenUusecasesTableName', {
