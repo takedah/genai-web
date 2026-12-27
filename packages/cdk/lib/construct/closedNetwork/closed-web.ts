@@ -1,6 +1,6 @@
 import { Duration, RemovalPolicy } from 'aws-cdk-lib';
 import { Certificate } from 'aws-cdk-lib/aws-certificatemanager';
-import { IVpc, Peer, Port, SecurityGroup, SubnetType } from 'aws-cdk-lib/aws-ec2';
+import { IVpc, Peer, Port, SecurityGroup, SubnetSelection, SubnetType } from 'aws-cdk-lib/aws-ec2';
 import { NetworkMode, Platform } from 'aws-cdk-lib/aws-ecr-assets';
 import {
   Cluster,
@@ -19,9 +19,12 @@ import { ARecord, IHostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
 import { LoadBalancerTarget } from 'aws-cdk-lib/aws-route53-targets';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
+import { selectOneSubnetPerAz } from './subnets';
 
 export interface ClosedWebProps {
   readonly vpc: IVpc;
+  // ALB と Fargate を配置するサブネット。省略時は PRIVATE_ISOLATED
+  readonly vpcSubnets?: SubnetSelection;
   readonly encryptionKey: kms.IKey;
   // For HTTPS listener
   readonly hostedZone?: IHostedZone;
@@ -40,6 +43,8 @@ export class ClosedWeb extends Construct {
 
   constructor(scope: Construct, id: string, props: ClosedWebProps) {
     super(scope, id);
+
+    const vpcSubnets = props.vpcSubnets ?? { subnetType: SubnetType.PRIVATE_ISOLATED };
 
     const bucket = new s3.Bucket(this, 'WebBucket', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
@@ -95,9 +100,8 @@ export class ClosedWeb extends Construct {
     const loadBalancer = new ApplicationLoadBalancer(this, 'Alb', {
       vpc: props.vpc,
       internetFacing: false,
-      vpcSubnets: {
-        subnetType: SubnetType.PRIVATE_ISOLATED,
-      },
+      // ALB には同じ AZ のサブネットを複数指定できないため、1 AZ につき 1 つに絞る
+      vpcSubnets: { subnets: selectOneSubnetPerAz(props.vpc, vpcSubnets) },
       securityGroup: albSecurityGroup,
     });
 
@@ -130,9 +134,7 @@ export class ClosedWeb extends Construct {
         cpuArchitecture: CpuArchitecture.X86_64,
         operatingSystemFamily: OperatingSystemFamily.LINUX,
       },
-      taskSubnets: {
-        subnetType: SubnetType.PRIVATE_ISOLATED,
-      },
+      taskSubnets: vpcSubnets,
       // リスナーSGを全開放（0.0.0.0/0）にする既定動作を止め、上記の VPC CIDR 制限を維持する
       openListener: false,
       ...httpsProps,

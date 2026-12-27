@@ -1,9 +1,10 @@
 import * as cdk from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { BUNDLING_STACKS, DISABLE_ASSET_STAGING_CONTEXT } from 'aws-cdk-lib/cx-api';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createStacks } from '../lib/create-stacks';
 import { type StackInput, stackInputSchema } from '../lib/stack-input';
+import { IMPORTED_VPC_ID, importedVpcContext } from './helpers/imported-vpc';
 
 // Lambda のバンドルと Docker アセットのステージングはテストでは不要なので止める
 // （テンプレートの構造だけを見る）
@@ -22,10 +23,13 @@ const baseInput = {
     'arn:aws:acm:ap-northeast-1:123456789012:certificate/00000000-0000-0000-0000-000000000000',
 };
 
-const buildStacks = (overrides: Record<string, unknown> = {}) => {
-  const app = new cdk.App({ context: appContext });
+const buildStacks = (
+  overrides: Record<string, unknown> = {},
+  context: Record<string, unknown> = {},
+) => {
+  const app = new cdk.App({ context: { ...appContext, ...context } });
   const params: StackInput = stackInputSchema.parse({ ...baseInput, ...overrides });
-  return createStacks(app, params);
+  return { app, ...createStacks(app, params) };
 };
 
 // API Gateway のリソースポリシーが許可している VPC エンドポイントを、
@@ -51,6 +55,10 @@ const collectApiSourceVpce = (stack: cdk.Stack): unknown[][] => {
     ] ?? []),
   );
 };
+
+// CDK / サードパーティ構成が内部で作る関数（カスタムリソースのハンドラ等）は対象外にする
+const isAppFunction = (logicalId: string) =>
+  !/CustomResource|Custom::|LogRetention|NodejsBuild/i.test(logicalId);
 
 // construct 単位のテストでは拾えない「組み合わせて synth すると壊れる」を検知するための
 // スモークテスト。upstream 追従で construct 間の受け渡しが変わったときに気づけるようにする。
@@ -157,10 +165,7 @@ describe('createStacks (synth smoke test)', () => {
       { Properties: { VpcConfig?: unknown } },
     ][];
 
-    // CDK / サードパーティ構成が内部で作る関数（カスタムリソースのハンドラ等）は対象外
-    const appFunctions = functions.filter(
-      ([logicalId]) => !/CustomResource|Custom::|LogRetention|NodejsBuild/i.test(logicalId),
-    );
+    const appFunctions = functions.filter(([logicalId]) => isAppFunction(logicalId));
 
     // 除外パターンが効きすぎてテストが骨抜きにならないよう、検査対象数の下限を置く
     expect(appFunctions.length).toBeGreaterThan(15);
@@ -170,5 +175,131 @@ describe('createStacks (synth smoke test)', () => {
       .map(([logicalId]) => logicalId);
 
     expect(withoutVpc).toEqual([]);
+  });
+});
+
+describe('createStacks 既存 VPC のインポート', () => {
+  const SUBNET_1A = 'subnet-0000000000000001a';
+  const SUBNET_1A_2 = 'subnet-0000000000000002a';
+  const SUBNET_1C = 'subnet-0000000000000001c';
+
+  const importInput = {
+    closedNetworkVpcId: IMPORTED_VPC_ID,
+    closedNetworkSubnetIds: [SUBNET_1A, SUBNET_1A_2, SUBNET_1C],
+  };
+  const vpcContext = importedVpcContext({
+    // どのコンストラクトも、指定していない Isolated サブネットを使ってはいけない
+    Isolated: [
+      { id: 'subnet-0000000000000011a', az: 'ap-northeast-1a' },
+      { id: 'subnet-0000000000000011c', az: 'ap-northeast-1c' },
+    ],
+    Private: [
+      { id: SUBNET_1A, az: 'ap-northeast-1a' },
+      { id: SUBNET_1A_2, az: 'ap-northeast-1a' },
+      { id: SUBNET_1C, az: 'ap-northeast-1c' },
+    ],
+  });
+
+  // LoggingStack は CDK CLI が設定する環境変数からデプロイ先を決めるため、テストでも設定する
+  const stubCdkDefaultEnv = () => {
+    vi.stubEnv('CDK_DEFAULT_ACCOUNT', baseInput.account);
+    vi.stubEnv('CDK_DEFAULT_REGION', baseInput.region);
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  test('指定したサブネットが Lambda・ALB・Fargate のすべてに伝播する', () => {
+    stubCdkDefaultEnv();
+    // Lambda を作成するコンストラクトがすべて含まれるよう、条件付きの機能も有効にする
+    const { app, generativeAiUseCasesStack } = buildStacks(
+      {
+        ...importInput,
+        emailMfaRequired: true,
+        customEmailSender: {
+          sesIdentityName: 'example.go.jp',
+          fromAddress: 'noreply@example.go.jp',
+        },
+        destination: { accountId: '210987654321', endpointUrl: 'https://logs.example.internal' },
+      },
+      vpcContext,
+    );
+
+    // ネストスタック（チーム管理）と LoggingStack も対象に含める
+    const stacks = app.node.findAll().filter((c): c is cdk.Stack => c instanceof cdk.Stack);
+    const lambdaSubnets = stacks.flatMap((stack) =>
+      Object.entries(Template.fromStack(stack).findResources('AWS::Lambda::Function'))
+        // アプリの Lambda は、VPC の設定そのものが無い場合も検知できるように必ず含める
+        .filter(([id, fn]) => isAppFunction(id) || fn.Properties.VpcConfig !== undefined)
+        .map(([logicalId, fn]) => ({ logicalId, subnetIds: fn.Properties.VpcConfig?.SubnetIds })),
+    );
+    for (const prefix of [
+      'API',
+      'Auth',
+      'PasswordResetApi',
+      'Transcribe',
+      'TeamAccess',
+      'Logging',
+    ]) {
+      expect(
+        lambdaSubnets.filter(({ logicalId }) => logicalId.startsWith(prefix)),
+        `${prefix} の Lambda が検査対象に含まれていない`,
+      ).not.toHaveLength(0);
+    }
+    for (const { logicalId, subnetIds } of lambdaSubnets) {
+      expect({ logicalId, subnetIds }).toEqual({
+        logicalId,
+        subnetIds: [SUBNET_1A, SUBNET_1A_2, SUBNET_1C],
+      });
+    }
+
+    const template = Template.fromStack(generativeAiUseCasesStack);
+    template.hasResourceProperties('AWS::ECS::Service', {
+      NetworkConfiguration: {
+        AwsvpcConfiguration: { Subnets: [SUBNET_1A, SUBNET_1A_2, SUBNET_1C] },
+      },
+    });
+    // ALB には同じ AZ のサブネットを複数指定できない
+    template.hasResourceProperties('AWS::ElasticLoadBalancingV2::LoadBalancer', {
+      Subnets: [SUBNET_1A, SUBNET_1C],
+    });
+  });
+
+  test('既設の execute-api エンドポイントが両方の API のリソースポリシーに設定される', () => {
+    const { closedNetworkStack, generativeAiUseCasesStack } = buildStacks(
+      {
+        ...importInput,
+        closedNetworkExistingApiGatewayVpcEndpointId: 'vpce-0123456789abcdef0',
+        closedNetworkAdditionalApiGatewayVpcEndpointIds: ['vpce-abcdef0123456789a'],
+      },
+      vpcContext,
+    );
+
+    expect(() => Template.fromStack(closedNetworkStack)).not.toThrow();
+    expect(collectApiSourceVpce(generativeAiUseCasesStack)).toEqual([
+      ['vpce-0123456789abcdef0', 'vpce-abcdef0123456789a'],
+      ['vpce-0123456789abcdef0', 'vpce-abcdef0123456789a'],
+    ]);
+    Template.fromStack(generativeAiUseCasesStack).hasResourceProperties(
+      'AWS::ApiGateway::RestApi',
+      {
+        EndpointConfiguration: {
+          Types: ['PRIVATE'],
+          VpcEndpointIds: ['vpce-0123456789abcdef0'],
+        },
+      },
+    );
+  });
+
+  test('VPC の Lookup が完了していない初回 synth でも、全スタックが synth できる', () => {
+    const { app } = buildStacks({
+      ...importInput,
+      closedNetworkVpcEndpointAzs: ['ap-northeast-1a'],
+      closedNetworkCreateResolverEndpoint: true,
+    });
+
+    const missing = app.synth().manifest.missing ?? [];
+    expect(missing.map((m) => m.provider)).toContain('vpc-provider');
   });
 });

@@ -1,6 +1,10 @@
 import { passwordPolicyInputSchema } from '@genai-web/common';
 import { z } from 'zod';
 import { parseAllowlistEntry } from '../lambda/utils/exAppAllowlist';
+import {
+  GATEWAY_VPC_ENDPOINT_NAMES,
+  INTERFACE_VPC_ENDPOINT_NAMES,
+} from './construct/closedNetwork/vpc-endpoint-names';
 
 /**
  * CDKコンテキストから渡される文字列値を適切な型に変換する
@@ -51,6 +55,17 @@ export const govaiForHomepage = z.object({
   exAppId: z.string(),
   description: z.string(),
 });
+
+const ipv4CidrSchema = (parameterName: string) =>
+  z.cidrv4(`${parameterName} must be IPv4 CIDR notation (e.g., 172.16.0.0/12)`);
+
+const vpcEndpointIdSchema = (parameterName: string) =>
+  z
+    .string()
+    .regex(
+      /^vpce-[0-9a-f]{8,17}$/,
+      `${parameterName} must be VPC endpoint IDs (e.g., vpce-0123456789abcdef0)`,
+    );
 
 // Common Validator
 export const stackInputSchema = z
@@ -129,20 +144,60 @@ export const stackInputSchema = z
     recentlyUsedAppsEnabled: z.boolean().default(false),
 
     // Closed Network (always enabled in this fork)
+    // 新規作成する VPC の CIDR。closedNetworkVpcId を指定した場合は使わない
     closedNetworkVpcCidr: z.string().default('10.1.0.0/16'),
+    // インポートする既存 VPC の ID。未指定の場合は VPC を新規作成する
+    closedNetworkVpcId: z
+      .string()
+      .regex(
+        /^vpc-[0-9a-f]{8,17}$/,
+        'closedNetworkVpcId must be a VPC ID (e.g., vpc-0123456789abcdef0)',
+      )
+      .nullish(),
+    // 既存 VPC の中でリソースを配置するサブネット。未指定の場合は、CDK が Isolated に分類したサブネットを使う。
+    // TGW などへのデフォルトルートがあるサブネットは Isolated に分類されないことがあるため、指定を推奨する
+    closedNetworkSubnetIds: z
+      .array(
+        z
+          .string()
+          .regex(
+            /^subnet-[0-9a-f]{8,17}$/,
+            'closedNetworkSubnetIds must be subnet IDs (e.g., subnet-0123456789abcdef0)',
+          ),
+      )
+      .min(2, 'closedNetworkSubnetIds requires at least 2 subnets')
+      // Lambda と ECS サービスに指定できるサブネット数の上限
+      .max(16, 'closedNetworkSubnetIds accepts at most 16 subnets')
+      .nullish(),
+    // Interface 型 VPC エンドポイントを作成する AZ。未指定の場合は対象サブネットの全 AZ
+    closedNetworkVpcEndpointAzs: z
+      .array(z.string().trim().min(1))
+      .min(1, 'closedNetworkVpcEndpointAzs requires at least 1 availability zone')
+      .nullish(),
+    // 機能設定上は不要でも作成する Interface 型 VPC エンドポイント（他ワークロード用など）
+    closedNetworkAdditionalVpcEndpoints: z.array(z.enum(INTERFACE_VPC_ENDPOINT_NAMES)).default([]),
+    // 既存 VPC に既設のため作成しない VPC エンドポイント
+    closedNetworkExcludedVpcEndpoints: z.array(z.enum(INTERFACE_VPC_ENDPOINT_NAMES)).default([]),
+    closedNetworkExcludedGatewayVpcEndpoints: z
+      .array(z.enum(GATEWAY_VPC_ENDPOINT_NAMES))
+      .default([]),
+    // 既存 VPC に既設の execute-api エンドポイントの ID。指定すると新規作成せずにこれを使う
+    closedNetworkExistingApiGatewayVpcEndpointId: vpcEndpointIdSchema(
+      'closedNetworkExistingApiGatewayVpcEndpointId',
+    ).nullish(),
+    // Route 53 Resolver のインバウンドエンドポイントをアプリ VPC に作成する
+    closedNetworkCreateResolverEndpoint: z.boolean().default(false),
+    // インバウンドエンドポイントへの問い合わせを追加で許可する、オンプレミスの DNS サーバーなどの CIDR。
+    // VPC CIDR と closedNetworkAllowedClientCidrs は指定しなくても許可される
+    closedNetworkResolverAllowedCidrs: z
+      .array(ipv4CidrSchema('closedNetworkResolverAllowedCidrs'))
+      .default([]),
     // 専用線/VPN 越しにアクセスしてくる利用者端末側（オンプレミス）の CIDR リスト。
     // VPC エンドポイント共通 SG と ALB の SG の許可対象に追加される。
     // ブラウザは Cognito・API Gateway・Lambda・S3（署名付き URL）を VPC エンドポイント経由で
     // 直接呼び出すため、オンプレミスから利用する場合はここに端末側 CIDR の指定が必須。
     closedNetworkAllowedClientCidrs: z
-      .array(
-        z
-          .string()
-          .regex(
-            /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/,
-            'closedNetworkAllowedClientCidrs must be IPv4 CIDR notation (e.g., 172.16.0.0/12)',
-          ),
-      )
+      .array(ipv4CidrSchema('closedNetworkAllowedClientCidrs'))
       .default([]),
     closedNetworkDomainName: z.string().min(1, 'closedNetworkDomainName is required'),
     closedNetworkCertificateArn: z
@@ -155,14 +210,7 @@ export const stackInputSchema = z
     // かつ共有リソース VPC 側に execute-api エンドポイントを置く構成では、ブラウザからの
     // リクエストがそちらを通るため、指定しないと API Gateway のリソースポリシーで 403 になる。
     closedNetworkAdditionalApiGatewayVpcEndpointIds: z
-      .array(
-        z
-          .string()
-          .regex(
-            /^vpce-[0-9a-f]{8,17}$/,
-            'closedNetworkAdditionalApiGatewayVpcEndpointIds must be VPC endpoint IDs (e.g., vpce-0123456789abcdef0)',
-          ),
-      )
+      .array(vpcEndpointIdSchema('closedNetworkAdditionalApiGatewayVpcEndpointIds'))
       .default([]),
 
     // Dashboard
@@ -248,6 +296,91 @@ export const stackInputSchema = z
   })
   .refine((data) => !(data.emailMfaRequired && !data.customEmailSender), {
     message: 'customEmailSender is required when emailMfaRequired is true',
+  })
+  .superRefine((data, ctx) => {
+    const addIssue = (parameterName: string, message: string) =>
+      ctx.addIssue({ code: 'custom', path: [parameterName], message });
+
+    const subnetIds = data.closedNetworkSubnetIds ?? [];
+    if (new Set(subnetIds).size !== subnetIds.length) {
+      addIssue(
+        'closedNetworkSubnetIds',
+        'closedNetworkSubnetIds must not contain duplicate subnet IDs',
+      );
+    }
+
+    // 既存 VPC をインポートする場合にのみ意味を持つパラメータ
+    if (!data.closedNetworkVpcId) {
+      const importOnlyParameters = {
+        closedNetworkSubnetIds: subnetIds.length > 0,
+        closedNetworkExcludedVpcEndpoints: data.closedNetworkExcludedVpcEndpoints.length > 0,
+        closedNetworkExcludedGatewayVpcEndpoints:
+          data.closedNetworkExcludedGatewayVpcEndpoints.length > 0,
+        closedNetworkExistingApiGatewayVpcEndpointId: Boolean(
+          data.closedNetworkExistingApiGatewayVpcEndpointId,
+        ),
+      };
+      for (const [parameterName, specified] of Object.entries(importOnlyParameters)) {
+        if (specified) {
+          addIssue(
+            parameterName,
+            `closedNetworkVpcId is required when ${parameterName} is specified`,
+          );
+        }
+      }
+    }
+
+    const conflicts = data.closedNetworkAdditionalVpcEndpoints.filter((name) =>
+      data.closedNetworkExcludedVpcEndpoints.includes(name),
+    );
+    if (conflicts.length > 0) {
+      addIssue(
+        'closedNetworkAdditionalVpcEndpoints',
+        `closedNetworkAdditionalVpcEndpoints and closedNetworkExcludedVpcEndpoints must not contain the same endpoint: ${conflicts.join(', ')}`,
+      );
+    }
+
+    if (
+      data.closedNetworkExcludedVpcEndpoints.includes('ApiGateway') &&
+      !data.closedNetworkExistingApiGatewayVpcEndpointId
+    ) {
+      addIssue(
+        'closedNetworkExistingApiGatewayVpcEndpointId',
+        'closedNetworkExistingApiGatewayVpcEndpointId is required when closedNetworkExcludedVpcEndpoints contains ApiGateway',
+      );
+    }
+    if (
+      data.closedNetworkExistingApiGatewayVpcEndpointId &&
+      data.closedNetworkAdditionalVpcEndpoints.includes('ApiGateway')
+    ) {
+      addIssue(
+        'closedNetworkAdditionalVpcEndpoints',
+        'closedNetworkAdditionalVpcEndpoints must not contain ApiGateway when closedNetworkExistingApiGatewayVpcEndpointId is specified',
+      );
+    }
   });
 
 export type StackInput = z.infer<typeof stackInputSchema>;
+
+/**
+ * CDK Context と、env に対応する環境別パラメータからパラメータを決める（環境別パラメータを優先）。
+ *
+ * パラメータ同士の組み合わせも検証するため、検証は必ず両方をマージしたあとに 1 回だけ行う。
+ * Context だけを先に検証すると、組み合わせの片方が環境別パラメータにある場合にエラーになる。
+ */
+export const resolveStackInput = (
+  rawContext: Record<string, unknown>,
+  deployEnvs: Record<string, Partial<StackInput>>,
+): StackInput => {
+  // コンテキスト値を適切な型にparseしてからvalidation
+  const context = preprocessContextValues(rawContext);
+  const env = context.env === undefined ? '' : context.env;
+  const merged = { ...context, ...(typeof env === 'string' ? deployEnvs[env] : undefined) };
+
+  return stackInputSchema.parse({
+    ...merged,
+    // zod は省略された値を既定値で補うとき、その既定値を検証しない。appEnv は既定値（空文字列）のまま
+    // 通ると IAM ポリシーの環境分離が効かなくなるため、省略も空文字列の指定とみなしてエラーにする
+    appEnv: merged.appEnv ?? '',
+  });
+};

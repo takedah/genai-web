@@ -24,6 +24,7 @@ import { Construct } from 'constructs';
 export interface AuthProps {
   encryptionKey: kms.IKey;
   vpc: ec2.IVpc;
+  vpcSubnets?: ec2.SubnetSelection;
   selfSignUpEnabled: boolean;
   allowedSignUpEmailDomains: string[] | null;
   customEmailSender: {
@@ -59,7 +60,7 @@ export class Auth extends Construct {
     // 全 Lambda 共通の VPC 設定（Closed Network 環境）
     const lambdaVpcProps: Pick<NodejsFunctionProps, 'vpc' | 'vpcSubnets'> = {
       vpc: props.vpc,
-      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      vpcSubnets: props.vpcSubnets ?? { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
     };
 
     const userPool = new UserPool(this, 'UserPool', {
